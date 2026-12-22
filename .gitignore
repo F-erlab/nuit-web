@@ -1,0 +1,29 @@
+# Claves: nunca se suben
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Material interno: no va a la web pública
+marketing/
+version-anterior/
+.claude/
+.impeccable/
+
+# Fotos y logos originales: la web usa las versiones livianas
+img/a168-plata.png
+img/b650-rosa.png
+img/cuero-azul.png
+img/gshock-negro.png
+img/mtp1170-dorado.png
+img/mtp1381-azul.png
+img/icono-n.png
+img/logo-verde.png
+img/logo-crema.webp
+img/logo-nuit.webp
+
+# Sistema
+Thumbs.db
+desktop.ini
+.DS_Store
