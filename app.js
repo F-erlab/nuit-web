@@ -136,8 +136,11 @@ const irA = id => $("#" + id).scrollIntoView({ behavior: calmo() ? "auto" : "smo
 const cuotas = n => `${CONFIG.cuotas} cuotas sin interés de ${money(n / CONFIG.cuotas)}`;
 
 function toast(msg, accion) {
+  const igual = !accion && avisosVivos().find(a => a.dataset.msg === msg);
+  if (igual) return igual.renovar(); // el mismo aviso no se apila: dura un poco más
   const t = document.createElement("div");
   t.className = "aviso";
+  t.dataset.msg = msg;
   t.append(document.createTextNode(msg));
   if (accion) {
     const b = document.createElement("button");
@@ -150,6 +153,7 @@ function toast(msg, accion) {
   const pausar = () => clearTimeout(fin);
   const contar = () => { pausar(); fin = setTimeout(vencer, accion ? 5000 : 2600); };
   const vencer = () => document.hidden ? document.addEventListener("visibilitychange", contar, { once: true }) : sacarAviso(t);
+  t.renovar = contar;
   t.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") pausar(); });
   t.addEventListener("pointerleave", contar);
   t.addEventListener("focusin", pausar);
@@ -502,11 +506,11 @@ function renderCart() {
 
   const c = cuponActivo();
   $("#totals").innerHTML = totalesHTML(t, { ahorro: true });
-  $("#couponInput").value = state.cupon || "";
-  $("#couponInput").readOnly = !!c;
-  const msg = $("#couponMsg");
+  const campo = $("#couponInput"), msg = $("#couponMsg");
+  if (c) { campo.value = state.cupon; msg.textContent = c.texto; msg.className = "cupon-msg"; }
+  else if (campo.readOnly) campo.value = msg.textContent = ""; // había un cupón y ya no: lo que se está escribiendo no se toca
+  campo.readOnly = !!c;
   $("#couponBtn").textContent = c ? "Quitar" : "Aplicar";
-  if (c) { msg.textContent = c.texto; msg.className = "cupon-msg"; }
 }
 
 async function aplicarCupon() {
@@ -531,9 +535,13 @@ function updateBadges(bump = false) {
 // ---------- Paneles ----------
 let lastFocus = null;
 const fondo = () => $$("body > header, body > main, body > footer, body > .wa, body > .saltar, body > .cookies");
+// Con un panel abierto, el botón "atrás" del celular cierra el panel en vez de salir de la tienda
+const soltarHistorial = () => { if (history.state?.panel) history.replaceState(null, ""); };
+window.addEventListener("popstate", () => { if ($(".panel.open") && !history.state?.panel) closeAll(); });
 function openPanel(el) {
   const abierto = $(".panel.open");
   if (!abierto) lastFocus = document.activeElement;
+  if (!history.state?.panel) history.pushState({ panel: true }, "");
   closeAll(false);
   // Los avisos con botón ("Ver carrito", "Deshacer") no deben tapar el panel nuevo
   $$("#toasts .aviso").filter(t => t.querySelector("button")).forEach(t => t.remove());
@@ -552,6 +560,7 @@ function closeAll(restore = true) {
   $("#overlay").classList.remove("ver");
   document.documentElement.classList.remove("quieto");
   if (restore && habia.length && lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
+  if (restore && habia.length && history.state?.panel) history.back();
 }
 const openCart = () => { renderCart(); openPanel($("#cartDrawer")); };
 
@@ -588,7 +597,11 @@ function openQuick(id) {
   $("#qvDec").onclick = () => { qty = Math.max(1, qty - 1); upd(); };
   $("#qvInc").onclick = () => { if (qty < p.stock) qty++; else toast(`Solo quedan ${p.stock} unidades`); upd(); };
   $("#qvAdd").onclick = () => { addToCart(id, qty, false); openCart(); };
-  $("#qvBuy").onclick = () => { addToCart(id, qty, false); openCheckout(); };
+  $("#qvBuy").onclick = () => {
+    const ya = state.carrito.find(l => l.id === id)?.qty || 0; // si ya está en el carrito, no se suma otra vez
+    if (qty > ya) addToCart(id, qty - ya, false);
+    openCheckout();
+  };
   $("#qvLuz")?.addEventListener("click", e => {
     const luz = $("#qvFoto").classList.toggle("noche"), b = e.currentTarget;
     b.setAttribute("aria-pressed", luz);
@@ -665,7 +678,7 @@ function renderCheckout() {
       </div>
     </div>`;
 
-  const formEl = $("#coForm");
+  const formEl = $("#coForm"), dibujado = performance.now();
   formEl.addEventListener("change", e => {
     guardarForm();
     if (e.target.name === "envio") $("#addrFields").hidden = e.target.value === "retiro";
@@ -673,7 +686,10 @@ function renderCheckout() {
     if (e.target.name === "pago") $("#coNext").textContent = textoConfirmar();
     if (e.target.name === "terminos") $("#termsMsg").textContent = "";
   });
-  formEl.addEventListener("submit", e => { e.preventDefault(); siguientePaso(); });
+  formEl.addEventListener("submit", e => {
+    e.preventDefault();
+    if (performance.now() - dibujado > 350) siguientePaso(); // un doble toque no salta ni valida el paso siguiente
+  });
   $("#coBack")?.addEventListener("click", () => { guardarForm(); co.paso--; renderCheckout(); enfocarPaso(); });
 }
 function enfocarPaso() {
@@ -786,9 +802,9 @@ document.addEventListener("click", e => {
   if ((el = en("[data-inc]"))) return setQty(el.dataset.inc, linea(el.dataset.inc).qty + 1);
   if ((el = en("[data-dec]"))) return setQty(el.dataset.dec, linea(el.dataset.dec).qty - 1);
   if ((el = en("[data-remove]"))) return removeLine(el.dataset.remove);
-  if ((el = en("[data-close]"))) { closeAll(!el.dataset.goto); if (el.dataset.goto) irA(el.dataset.goto); return; }
+  if ((el = en("[data-close]"))) { closeAll(!el.dataset.goto); if (el.dataset.goto) { soltarHistorial(); irA(el.dataset.goto); } return; }
   if ((el = en("[data-foot]"))) return setFiltro(el.dataset.foot);
-  if (en("[data-close-mobile]")) return closeAll(false);
+  if (en("[data-close-mobile]")) { closeAll(false); return soltarHistorial(); }
   if ((el = en("[data-wa]"))) {
     e.preventDefault();
     window.open(`https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent("Hola nuit.! Quiero consultar por un reloj")}`, "_blank", "noopener");
@@ -812,6 +828,7 @@ document.addEventListener("keydown", e => {
 });
 $("#checkoutBtn").addEventListener("click", openCheckout);
 $("#couponBtn").addEventListener("click", aplicarCupon);
+$("#couponInput").addEventListener("input", () => { $("#couponMsg").textContent = ""; });
 $("#couponInput").addEventListener("keydown", e => { if (e.key === "Enter" && !state.cupon) aplicarCupon(); });
 
 function buscador(abrir) {
@@ -842,7 +859,24 @@ window.addEventListener("scroll", colorBarra, { passive: true });
 // ---------- Inicio ----------
 $("#year").textContent = new Date().getFullYear();
 renderVitrina(); renderGrid(); renderOfertas(); renderFijos(); renderCart(); updateBadges(); colorBarra(); reloj();
-if (state.cupon) {
+function recuperarCupon() {
   const guardado = state.cupon;
-  buscarCupon(guardado).catch(() => null).then(datos => { if (state.cupon === guardado) { ponerCupon(guardado, datos); renderCart(); } });
+  if (guardado) buscarCupon(guardado).catch(() => null).then(datos => { if (state.cupon === guardado) { ponerCupon(guardado, datos); renderCart(); refrescarCompra(); } });
 }
+recuperarCupon();
+
+// Con la tienda abierta en varias pestañas, todas muestran el mismo carrito
+function refrescarCompra() {
+  if (!$("#coModal").classList.contains("open") || !$("#coForm")) return;
+  if (!state.carrito.length) return closeAll();
+  $("#coResumen").innerHTML = resumenHTML();
+  if (co.paso === 3) $("#coNext").textContent = textoConfirmar();
+}
+window.addEventListener("storage", e => {
+  if (e.key !== null && !["nuit_cart", "nuit_favs", "nuit_coupon"].includes(e.key)) return;
+  state.carrito = cargarCarrito(); state.favoritos = cargarFavoritos();
+  const codigo = cargarCupon();
+  if (codigo !== state.cupon) { state.cupon = codigo; cupon = null; recuperarCupon(); }
+  renderCart(); updateBadges(); refrescarCompra();
+  $$("[data-fav]").forEach(b => b.setAttribute("aria-pressed", state.favoritos.includes(b.dataset.fav)));
+});

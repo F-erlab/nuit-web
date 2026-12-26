@@ -501,6 +501,11 @@ input[aria-invalid=true] { border-color: var(--terracota) !important; }
   .quieto .aviso { top: 0; bottom: auto; }
   input:not([type=radio], [type=checkbox]), .select { font-size: 1rem; }
 }
+/* Pantallas bajas, como un celular acostado: se desplaza el carrito entero para llegar a "Finalizar compra" */
+@media (max-height: 640px) {
+  .cajon { overflow-y: auto; }
+  .cajon-cuerpo { flex: 1 0 auto; overflow: visible; }
+}
 /* Con el dedo: todo lo que se toca mide al menos 44 px */
 @media (max-width: 760px), (pointer: coarse) {
   .pie-columnas li { padding: 0; }
